@@ -4,6 +4,9 @@ on:
   pull_request:
     types: [opened, reopened, synchronize]
 
+permissions:
+  contents: read
+
 concurrency:
   # Note that the `teardown-pr-preview` workflow needs the same group name
   # to cancel the running `ci` workflows
@@ -16,43 +19,40 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [22.x]
 
     steps:
       - name: Fetch commit count
         env:
           PR_COMMIT_COUNT: ${{ github.event.pull_request.commits }}
         run: |
-          echo "FETCH_DEPTH=$(($PR_COMMIT_COUNT + 1))" >> $GITHUB_ENV
+          echo "FETCH_DEPTH=$(($PR_COMMIT_COUNT + 1))" >> "$GITHUB_ENV"
 
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: ${{ env.FETCH_DEPTH }}
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
-
-      - name: Cache node modules
-        id: cache-dep
-        uses: actions/cache@v5
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('**/package-lock.json') }}
+          cache: 'npm'
 
       - name: Install dependencies
-        if: steps.cache-dep.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Collect changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
         run: |
-          mkdir ~/tmp/
-          git diff ${{ github.event.pull_request.base.sha }} ${{ github.sha }} --diff-filter=ACM --name-only --relative '*src/*.ts' '*src/**/*.ts' > ~/tmp/changed_files
-          echo -e "Changed files: \n$(cat ~/tmp/changed_files)"
+          mkdir -p ~/tmp/
+          git diff "$BASE_SHA" "$HEAD_SHA" --diff-filter=ACM --name-only -z --relative -- '*src/*.ts' '*src/**/*.ts' > ~/tmp/changed_files
+          printf 'Changed files:\n'
+          tr '\0' '\n' < ~/tmp/changed_files
 
       - name: Lint
-        run: npx eslint $(cat ~/tmp/changed_files)
+        run: xargs -0 -r ./node_modules/.bin/eslint -- < ~/tmp/changed_files
 
       - name: Build generated types
         run: npm run build:lib
@@ -65,25 +65,18 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [20.x]
+        node-version: [22.x]
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: ${{ matrix.node-version }}
-
-      - name: Cache node modules
-        id: cache-dep
-        uses: actions/cache@v5
-        with:
-          path: node_modules
-          key: ${{ runner.os }}-node-modules-${{ hashFiles('**/package-lock.json') }}
+          cache: 'npm'
 
       - name: Install dependencies
-        if: steps.cache-dep.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Unit Test
